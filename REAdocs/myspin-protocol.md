@@ -198,6 +198,25 @@ The IDENTITY the phone sends for 1.2, as bytes: `0e 00000000 2c000000 01 1500 "m
 
 **Other events.** PHONE\_STATE kind 1 value 1/0 tells the dashboard a call started or ended (the Pi sends it from its call handling). VEHICLE\_VALUE delivers subscribed vehicle data as text; what each code means on the V4 S is not documented here.
 
+**What the V4 S sends, protocol 2.0.9 (bike, 1 Dec 2026, recorded from MTS Pi's session).** This is the dashboard's
+side on the wire, so the inferred parts above are now observed for this bike:
+
+- HELLO 2.0.9. DISPLAY\_INFO: title `MySpin Host`, 848×304, physical 140×50, opaque `0x335`, pixel\_format 3,
+  byte\_order 2, preferred\_coding 0, level 4, coding\_mask `0x5` (JPEG and raw), first list empty, second list
+  `[12, 14, 30, 31, 32, 33]` (the joystick key codes), then `0020acf90000`.
+- The phone's IDENTITY (2.0): `01 01 0e000000 01 0700 "Android" 01 0000` (flag, u8, features 14, system, empty remark).
+- After PHONE\_READY the bike sends VOICE\_CAPS `00 00`, LOCALE `eng`, DASH\_READY 1, DASH\_STATE kind 3 value 1
+  (hidden), DASH\_CUSTOM kind 1 codes 5, 6, 7 (texts: `Ducati`, `ICC_6_5, 1.0`, `C02.00.09 P02.00.09 Apr 29 2020`)
+  and PEER\_QUERY `06 00000000 00000000`.
+- **No PIXEL\_SET and no CODING\_SET.** The first FRAME\_WANTED follows DASH\_STATE value 0 (Ducati Connect opened),
+  twice, non-incremental, full screen. The phone answered JPEG (coding 1) with pixel\_format 3, byte\_order 2,
+  level 4 from DISPLAY\_INFO, about 25 kB per frame, 0.24 s after the request.
+- Joystick: DASH\_CUSTOM kind 5, code 1 PRESS / 2 RELEASE, 9 data bytes: key u8, u32 dashboard timestamp, 4 zero
+  bytes. BACK (14) leaves Ducati Connect (DASH\_STATE value 1).
+- The phone's PING every 2 s is answered with PONG. VEHICLE\_VALUE answers the subscription for codes 1-128.
+
+Decoder: `mts-esp32/tools/myspin-decode.py`; the recording itself stays out of the repositories.
+
 ## Screen frames
 
 The dashboard pulls frames: it sends FRAME\_WANTED for a rectangle, and the phone answers with exactly one FRAME for that rectangle, picture in the coding the dashboard chose. On the V4 S the area given to the phone is 848×304 (README, bike).
