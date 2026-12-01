@@ -11,6 +11,9 @@ Full detail: `REAdocs/myspin-protocol.md`. Phone side observed, dashboard side i
   channel 22; the bike is the client. Newline-terminated JSON `{"id":uuid4,"type":...,"payload":{...}}`, control
   revision 3. Phone: phoneDetectRequest -> phoneInitRequest -> phoneWlanStateRequest -> phoneWlanP2PPinConnectionRequest;
   bike answers iviInitResponse (connectionType P2P/AP, authenticationType PIN/PBC), then deviceName + pin.
+- **AP mode (30 Nov 2026, user):** phoneInitRequest `"phoneOS":"iOS"` (exact case) makes the bike answer AP mode:
+  `ssid` (DUCATI#<nnnn>) + `password` over Bluetooth, plain WPA2, no WPS. With "Android" it answers P2P + PIN.
+  The TCP session's IDENTITY (op 14, mySPIN "ServerInit") system text must say "iOS" too (the Pi sent "Android").
 - **Wi-Fi:** V4 S = persistent Wi-Fi Direct group owner `DIRECT-..-p2p-mw-myspin`, joined with WPS PIN (keypad).
 - **Discovery:** UDP broadcast to port 8158, JSON with `hostname` (or `hostname_v6`), `port`, `version` (int),
   `identification`. Phone then connects TCP.

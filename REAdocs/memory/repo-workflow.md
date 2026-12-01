@@ -12,3 +12,5 @@ metadata:
   protocol write-up on the public fork.
 - Handoff notes (`HANDOFF*.md`) are temporary and gitignored; never commit them.
 - Commit subjects: plain English sentences, no conventional-commit prefixes (CLAUDE.md).
+- (30 Nov 2026) The standalone ESP32 Hello World project (firmware, bench tools, design and reference docs) lives
+  in its own directory `~/mts-esp32`, not in this repository. `REAdocs/` stays here as the research record.

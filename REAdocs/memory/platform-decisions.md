@@ -5,6 +5,15 @@ metadata:
   type: project
 ---
 
+**30 Nov 2026, supersedes the Pi test platform for Track 1:** the user said the ESP32 Hello World "will be
+self-contained, no pi will be present". No Pi in the build or in development. The Pi experiments (first bike log,
+legacy WPS test, passphrase capture) move into the ESP32 firmware, which must diagnose itself. Bench = Mac only
+(fake dashboard written from the doc, Mac or a second ESP32 as fake bike).
+
+**30 Nov 2026, Bluetooth stack:** the ESP32 project (`~/mts-esp32`, AGPL-3.0) uses Bluedroid if it can (RFCOMM
+channel 22 without the SPP record, raw SDP record, HFP AG); BTstack only as fallback, because its non-commercial
+licence cannot be combined with AGPL. Supersedes "BTstack preferred" below.
+
 Decisions of 18 Nov 2026:
 
 - **Test platform: Raspberry Pi 4** (the only Pi available; MTS Pi was tried on the bike only with a Pi 3 A+, same
