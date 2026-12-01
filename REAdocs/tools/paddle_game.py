@@ -58,7 +58,7 @@ class PaddleGame:
         return (self._version,)
 
     def on_key(self, key, action):
-        # Real V4 S: UP/DOWN arrive as PRESS -> (LONG_PRESS) -> RELEASE; others as CLICK only. So hold to move.
+        # Real V4: UP/DOWN arrive as PRESS -> (LONG_PRESS) -> RELEASE; others as CLICK only. So hold to move.
         if self.auto_player:
             return
         if key in ("UP", "DOWN"):

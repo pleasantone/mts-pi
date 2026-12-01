@@ -1,6 +1,6 @@
 ---
 name: project-goal
-description: Two tracks — Track 1 (primary) is a standalone ESP32 mySPIN Hello World + joystick on the V4 S dashboard; Track 2 (optional, larger) feeds real iPhone CarPlay to the bike
+description: Two tracks — Track 1 (primary) is a standalone ESP32 mySPIN Hello World + joystick on the V4 dashboard; Track 2 (optional, larger) feeds real iPhone CarPlay to the bike
 metadata:
   type: project
 ---

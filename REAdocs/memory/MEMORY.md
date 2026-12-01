@@ -2,7 +2,7 @@
 
 Repository-scope memory for the mySPIN reverse-engineering work. One fact per file; read the ones relevant to the task.
 
-- [Project goal](project-goal.md) — ESP32 Hello World + joystick on the V4 S dashboard, and the path to it
+- [Project goal](project-goal.md) — ESP32 Hello World + joystick on the V4 dashboard, and the path to it
 - [Protocol facts](protocol-facts.md) — condensed wire facts: RFCOMM, JSON, UDP 8158, TCP header, frames, joystick
 - [RE method](re-method.md) — arm64 container, constant recovery, fake peers, the `version` property gotcha
 - [Open questions](open-questions.md) — what the real bike must still tell us, and how to find out

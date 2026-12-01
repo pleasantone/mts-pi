@@ -1,6 +1,6 @@
 ---
 name: protocol-facts
-description: Condensed mySPIN wire facts for the V4 S (RFCOMM service, control JSON, UDP 8158, TCP header, handshake, frames, joystick, keep-alive)
+description: Condensed mySPIN wire facts for the V4 (RFCOMM service, control JSON, UDP 8158, TCP header, handshake, frames, joystick, keep-alive)
 metadata:
   type: reference
 ---
@@ -12,7 +12,7 @@ Full detail: `REAdocs/myspin-protocol.md`. Phone side observed, dashboard side i
   revision 3. Phone: phoneDetectRequest -> phoneInitRequest -> phoneWlanStateRequest -> phoneWlanP2PPinConnectionRequest;
   bike answers iviInitResponse (connectionType P2P/AP, authenticationType PIN/PBC), then deviceName + pin.
 - **The bike opens channel 22 only if the mySPIN UUID was in the phone's EIR when it paired** (bike, ESP32,
-  1 Dec 2026). The V4 S never browses the phone's SDP records: it searches six fixed UUIDs (HFP AG 0x111F,
+  1 Dec 2026). The V4 never browses the phone's SDP records: it searches six fixed UUIDs (HFP AG 0x111F,
   A2DP source 0x110A, AVRCP target 0x110C, PBAP server 0x112F, DUN 0x1103, PnP 0x1200), never mySPIN's. BlueZ puts
   every registered profile's UUID in the EIR, which is why MTS Pi worked. A changed EIR needs a new pairing from
   the dashboard's Pairing > Phone search; after that the bike opens channel 22 at every key-on.
@@ -21,7 +21,7 @@ Full detail: `REAdocs/myspin-protocol.md`. Phone side observed, dashboard side i
   chars>"}`. `"iOS"` (exact case) -> AP + `authenticationType` `PSK`, but every `phoneWlanAPConnectionRequest`
   (empty payload) is answered `iviErrorNotification` `{"iviError":"INTERNAL"}` while the bike's Wi-Fi flips
   DISABLED/READY. A real iPhone reaches mySPIN through iAP2, not this channel. Use Android.
-- **Wi-Fi:** V4 S = Wi-Fi Direct group owner `DIRECT-..-p2p-mw-myspin` (2.4 GHz, WPS on), joined with WPS PIN
+- **Wi-Fi:** V4 = Wi-Fi Direct group owner `DIRECT-..-p2p-mw-myspin` (2.4 GHz, WPS on), joined with WPS PIN
   (keypad). A legacy (non-P2P) WPS-PIN enrollee is accepted (bike, ESP32 stock ESP-IDF WPS, 1 Dec 2026: 64-char
   passphrase, DHCP address in about 7 s). The group's name changes at every key-on. Open: the bike turned its Wi-Fi
   off 5 s after the ESP32's `CONNECTED` and the group vanished (see [[open-questions]]).
@@ -30,10 +30,10 @@ Full detail: `REAdocs/myspin-protocol.md`. Phone side observed, dashboard side i
 - **TCP header:** u8 opcode, u32 reserved (0), u32 body length, little-endian. Dashboard speaks first (HELLO).
 - **Setup (1.2):** HELLO->HELLO_OK; DISPLAY_INFO->DISPLAY_OK+IDENTITY+PHONE_READY; DASH_READY->(time customs,
   PHONE_STATE 4/1, SUBSCRIBE); PIXEL_SET->PIXEL_OK; CODING_SET->CODING_OK; FRAME_WANTED->FRAME.
-- **Frames:** 848x304 on the V4 S; coding 1 JPEG, 2 zlib, 4 raw. Incremental requests are held until the screen
+- **Frames:** 848x304 on the V4; coding 1 JPEG, 2 zlib, 4 raw. Incremental requests are held until the screen
   changes. One request outstanding.
 - **Joystick:** DASH_CUSTOM (67) kind 5, `code` = action (1 PRESS, 2 RELEASE, 3 LONG_PRESS, 4 CLICK, 6 ABORT),
-  data = key u8 (30 UP, 31 DOWN, 32 LEFT, 33 RIGHT, 12 OK, 14 BACK, 20/21 rotate) + u32 ms. Real V4 S: UP/DOWN
+  data = key u8 (30 UP, 31 DOWN, 32 LEFT, 33 RIGHT, 12 OK, 14 BACK, 20/21 rotate) + u32 ms. Real V4: UP/DOWN
   press/long/release, others CLICK only. DASH_STATE kind 3 value 1 = phone screen hidden, keys dropped.
 - **Keep-alive:** PING every 2 s, PONG echoes; phone drops the session after 15 s without a dashboard packet.
 - **Wi-Fi Direct client (bike, 1 Dec 2026):** a plain WPS-PIN client is accepted, but the bike keeps the phone on
@@ -41,4 +41,8 @@ Full detail: `REAdocs/myspin-protocol.md`. Phone side observed, dashboard side i
   and no disconnect after WPS (the enrollee's own reconnect with the new key must be kept). Then the dashboard
   announces itself 1 s after the phone's CONNECTED (UDP 8158, port 7195, announcement version 2). Tried with the
   ESP32 and seen with MTS Pi (`wpa_supplicant` P2P client).
+- **Screen session, phone side (bike, 1 Dec 2026):** an independent implementation (mts-esp32, no myspin
+  modules) showed its own picture in Ducati Connect on the V4: HELLO_OK; DISPLAY_OK, IDENTITY 2.0 ("Android"),
+  PHONE_READY; after DASH_READY the launcher state, audio profiles and SUBSCRIBE; JPEG frames in DISPLAY_INFO's
+  format (no PIXEL_SET/CODING_SET from the V4); PING every 2 s. The joystick arrives as DASH_CUSTOM kind 5.
 

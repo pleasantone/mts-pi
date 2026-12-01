@@ -1,6 +1,6 @@
 ---
 name: open-questions
-description: Facts about the real V4 S still unknown as of 18 Nov 2026 and the log line or test that answers each
+description: Facts about the real V4 still unknown as of 18 Nov 2026 and the log line or test that answers each
 metadata:
   type: project
 ---
@@ -8,7 +8,7 @@ metadata:
 Unknown as of 18 Nov 2026 (nothing has been run on the bike in this research):
 
 1. Protocol revision in the dashboard HELLO (1.1/1.2/2.0) -> Pi log `hello_received`. REPORTED 30 Nov 2026 by
-   another person working on mySPIN: the V4 S opens with HELLO ("ClientProtocolVersion") 02 00 00 00 09 00 = 2.0.9.
+   another person working on mySPIN: the V4 opens with HELLO ("ClientProtocolVersion") 02 00 00 00 09 00 = 2.0.9.
    So IDENTITY ("ServerInit") is the 2.0 layout: no product name; system text "Android" (the ESP32 is Android-only
    since 1 Dec 2026; it was "iOS" for the dropped AP plan); features 14 (Pi's 2.0 value).
 2. `coding_mask`, pixel format, byte order -> Pi log `display_described`.
@@ -36,7 +36,7 @@ Unknown as of 18 Nov 2026 (nothing has been run on the bike in this research):
    AP, sending `ssid` + `password` over Bluetooth? iPhones run Ducati Connect but cannot do Wi-Fi Direct/WPS, so
    likely yes. The recovered myspin strings contain only "Android". If yes, no WPS is needed at all.
     OBSERVED 30 Nov 2026 (user, on the bike): with an iPhone, Ducati Connect asks to join a Wi-Fi network named
-    DUCATI#<nnnn>: AP mode exists on the V4 S (a plain AP, not the DIRECT- group). Trigger (user, 30 Nov 2026): the phone
+    DUCATI#<nnnn>: AP mode exists on the V4 (a plain AP, not the DIRECT- group). Trigger (user, 30 Nov 2026): the phone
     must send phoneOS "iOS", exactly that case (case-sensitive).
     ANSWERED (bike, ESP32, 1 Dec 2026): "iOS" gets AP + PSK, but every phoneWlanAPConnectionRequest is answered
     iviError INTERNAL. An iPhone uses iAP2; over RFCOMM, AP mode does not work. The ESP32 is Android-only now.

@@ -1,4 +1,4 @@
-"""Fake V4 S dashboard for the mySPIN TCP session.
+"""Fake V4 dashboard for the mySPIN TCP session.
 
 Runs the real myspin PhoneProjection (the phone side) against a scripted dashboard over a local TCP connection and
 prints every packet both ways, decoded and in hex. This is how the session setup, frame pacing and joystick encoding
