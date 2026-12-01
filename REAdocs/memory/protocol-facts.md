@@ -12,8 +12,10 @@ Full detail: `REAdocs/myspin-protocol.md`. Phone side observed, dashboard side i
   revision 3. Phone: phoneDetectRequest -> phoneInitRequest -> phoneWlanStateRequest -> phoneWlanP2PPinConnectionRequest;
   bike answers iviInitResponse (connectionType P2P/AP, authenticationType PIN/PBC), then deviceName + pin.
 - **The bike opens channel 22 only if the mySPIN UUID was in the phone's EIR when it paired** (bike, ESP32,
-  1 Dec 2026). The V4 never browses the phone's SDP records: it searches six fixed UUIDs (HFP AG 0x111F,
-  A2DP source 0x110A, AVRCP target 0x110C, PBAP server 0x112F, DUN 0x1103, PnP 0x1200), never mySPIN's. BlueZ puts
+  1 Dec 2026). The V4 never browses the phone's SDP records. On a link it makes, it first searches six fixed
+  UUIDs (HFP AG 0x111F, A2DP source 0x110A, AVRCP target 0x110C, PBAP server 0x112F, DUN 0x1103, PnP 0x1200); just
+  before opening channel 22 it searches for the mySPIN UUID itself (13:02 capture). So the EIR decides whether it
+  tries mySPIN, and SDP gives it the channel. BlueZ puts
   every registered profile's UUID in the EIR, which is why MTS Pi worked. A changed EIR needs a new pairing from
   the dashboard's Pairing > Phone search; after that the bike opens channel 22 at every key-on.
 - **phoneOS (bike, ESP32, 1 Dec 2026):** `"Android"` -> `iviInitResponse` P2P + PIN; the
@@ -51,6 +53,9 @@ Full detail: `REAdocs/myspin-protocol.md`. Phone side observed, dashboard side i
 - **Frames (bike):** the dashboard displays 4:2:0 JPEGs only (4:2:2 received, not shown). After the phone
   reconnects with Ducati Connect open, no DASH_STATE "shown" is sent again: the dashboard only asks for frames.
 - **First link after key-on (bike):** the bike connects to its phone, opens HFP, and closes it itself ~4.5 s later
-  (also channel 22, unanswered); a link the phone then makes holds. On the bike's link the phone is peripheral,
-  on the phone's link central (MTS Pi keeps itself central: system/bt-central.sh). Role is the suspect; untested.
+  (also channel 22, unanswered); a link the phone then makes holds. Not the link role: with the phone central on
+  the bike's link (Role Change, success) the drop was the same (13:12). Not who opens HFP either: the phone
+  reopening HFP on that link at once keeps the link up, but the bike still probes channel 22 once unanswered
+  before opening it for real (13:19). It looks like a fixed routine of the bike's first attempt; the fastest
+  recovery found is to call the bike 0.5 s after that link ends (first link to session live 20 s).
 
