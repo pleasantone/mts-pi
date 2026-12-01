@@ -36,3 +36,9 @@ Full detail: `REAdocs/myspin-protocol.md`. Phone side observed, dashboard side i
   data = key u8 (30 UP, 31 DOWN, 32 LEFT, 33 RIGHT, 12 OK, 14 BACK, 20/21 rotate) + u32 ms. Real V4 S: UP/DOWN
   press/long/release, others CLICK only. DASH_STATE kind 3 value 1 = phone screen hidden, keys dropped.
 - **Keep-alive:** PING every 2 s, PONG echoes; phone drops the session after 15 s without a dashboard packet.
+- **Wi-Fi Direct client (bike, 1 Dec 2026):** a plain WPS-PIN client is accepted, but the bike keeps the phone on
+  its group only if it joins as a P2P client: the P2P IE (Capability + Device Info) in its association request,
+  and no disconnect after WPS (the enrollee's own reconnect with the new key must be kept). Then the dashboard
+  announces itself 1 s after the phone's CONNECTED (UDP 8158, port 7195, announcement version 2). Tried with the
+  ESP32 and seen with MTS Pi (`wpa_supplicant` P2P client).
+
