@@ -1,5 +1,8 @@
 # REAdocs: reverse-engineering notes on mySPIN
 
+> **Moved (1 Dec 2026).** This research now lives in [pleasantone/mts-esp32](https://github.com/pleasantone/mts-esp32),
+> `docs/protocol/`, which is canonical. This folder is a frozen copy and is no longer updated.
+
 Research into the protocol between the Ducati Multistrada V4 dashboard and a mySPIN "phone", recovered from the
 closed `myspin/` package in this repository. The goal: an independent phone-side implementation, first in Python
 on a Pi 4 / Mac, then standalone on an ESP32 that shows "Hello World" on the dashboard and reacts to the joystick.

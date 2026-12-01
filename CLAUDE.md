@@ -104,11 +104,10 @@ nmcli --carlinkit usb`). The emulated peers are not in this repository.
 - Commit subjects are plain English sentences describing the change (for example "README: …", "Card image: …"),
   with no conventional-commit prefixes.
 
-## Reverse-engineering research (branch `readocs`)
+## Reverse-engineering research (moved to mts-esp32)
 
-`REAdocs/` holds the mySPIN protocol research for an independent phone-side implementation (goal: an ESP32 showing
-Hello World on the V4 S dashboard with joystick input). Before working on the protocol, the ESP32, or the test
-platforms, read `REAdocs/memory/MEMORY.md` and the files it points to; the full write-up is
-`REAdocs/myspin-protocol.md`, and `REAdocs/tools/run.sh` runs the analysis tools in an arm64 container. Update the
-memory files when facts change. A `HANDOFF.md` at the repository root, if present, is the latest session handoff:
-it is gitignored on purpose and must not be committed.
+The mySPIN protocol research that began here in `REAdocs/` moved on 1 Dec 2026 to its own repository,
+[pleasantone/mts-esp32](https://github.com/pleasantone/mts-esp32) (`~/mts-esp32`, `docs/protocol/`), which is
+canonical: the ESP32 firmware that implements it runs on the bike. `REAdocs/` here is a frozen copy; do not update
+it. The analysis tools there still read the closed `myspin/` package from this repository. A `HANDOFF.md` at the
+repository root, if present, is the latest session handoff: it is gitignored on purpose and must not be committed.
