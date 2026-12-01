@@ -58,4 +58,7 @@ Full detail: `REAdocs/myspin-protocol.md`. Phone side observed, dashboard side i
   reopening HFP on that link at once keeps the link up, but the bike still probes channel 22 once unanswered
   before opening it for real (13:19). It looks like a fixed routine of the bike's first attempt; the fastest
   recovery found is to call the bike 0.5 s after that link ends (first link to session live 20 s).
+- **Sub-rectangle frames (bike, 1 Dec 2026, 14:11):** the V4 always asks for 0,0 848x304 (incremental or not). A
+  FRAME for a smaller rectangle (its own JPEG, header carrying that rectangle) is accepted on the wire and the next
+  request follows, but it is not displayed: the screen keeps the last whole frame. Send whole frames.
 
