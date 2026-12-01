@@ -1,6 +1,8 @@
 # Bosch mySPIN on the Multistrada V4: wire protocols and API
 
-Nov 18, 2026 · Paul Traina. Reverse-engineered from the `myspin/` binaries in this repository; see [README.md](README.md) for how.
+Nov 18, 2026 · Paul Traina. Reverse-engineered from the `myspin/` binaries in this repository; see [README.md](README.md) for how. Updated 1 Dec 2026 with what was seen on the bike that day.
+
+**Provenance (1 Dec 2026).** The facts here come from two kinds of source. The first is the closed `myspin/` package (non-commercial licence), examined through its Python API and dumps of its message layouts and strings; nothing from it is copied here beyond protocol facts. The second is wire recordings made on a Multistrada V4 (test bike: a V4 Rally): MTS Pi's sessions on a Raspberry Pi 4, and an independent ESP32 phone (`mts-esp32`, no `myspin` code) with its Bluetooth capture and serial logs. The recordings are not published: they hold the bike's link keys and its Wi-Fi PIN. Each section says whether a fact was observed on the bike, observed in the phone code, or inferred.
 
 ## Scope and sources
 
@@ -16,35 +18,35 @@ The Multistrada V4 dashboard speaks the phone side of Bosch mySPIN over three li
 4. Ran `PhoneControl` and `PhoneProjection` against a scripted fake dashboard in the container and captured every byte they sent.
 5. Read the open Python in `mtspi/` (`session.py`, `bridge.py`, `bluez.py`) and the README for what was seen on the real bike.
 
-**Confidence.** The phone-side encoding (byte layouts, opcodes, JSON shapes) is observed: it comes straight from the code. The dashboard-side messages are inferred. They are what the phone code accepts, and they agree with the bike logs and comments in `mtspi/`, but no capture from a real dashboard was available here. Each section notes which is which.
+**Confidence.** The phone-side encoding (byte layouts, opcodes, JSON shapes) is observed: it comes straight from the code. Until 1 Dec 2026 the dashboard-side messages were inferred: what the phone code accepts, in agreement with the bike logs and comments in `mtspi/`. Since 1 Dec 2026 the V4's side is observed for the control channel, the Wi-Fi join, the announcement and the screen session (protocol 2.0.9), from the recordings above. Each section notes which is which.
 
 **Licence.** `myspin/LICENSE.txt` allows personal, non-commercial use and study, and says the files exist for interoperability. An ESP32 that you write from this description for your own bike stays within that spirit. Do not ship the `.so` files or sell a product built on them.
 
 ## System overview
 
-The dashboard is the server and the phone is the guest: the bike opens Bluetooth to the phone, owns the Wi-Fi group, announces its address and serves the TCP session. The phone renders 848×304 pictures on request and receives the joystick.
+The dashboard is the server and the phone is the guest: the bike opens the mySPIN channel on the phone, owns the Wi-Fi group, announces its address and serves the TCP session. The phone renders 848×304 pictures on request and receives the joystick.
 
 ```mermaid
 sequenceDiagram
     participant D as Dashboard (V4)
     participant P as Phone (Pi or ESP32)
     Note over D,P: Bluetooth, RFCOMM channel 22, JSON lines
-    D->>P: opens RFCOMM to MySpinBluetooth
+    D->>P: SDP search for the mySPIN UUID, opens RFCOMM 22
     P->>D: phoneDetectRequest, phoneInitRequest
     D->>P: iviInitResponse: P2P + PIN
     P->>D: phoneWlanStateRequest, P2PPinConnectionRequest
-    D->>P: deviceName DIRECT-..-p2p-mw-myspin + PIN
+    D->>P: deviceName WLAN DUCATI#nnnn + PIN
     Note over D,P: Wi-Fi Direct, group owned by the bike
-    P->>D: join the group with WPS PIN, DHCP
+    P->>D: join as a P2P client with WPS PIN, DHCP
     P->>D: phoneWlanState CONNECTED (on RFCOMM)
     Note over D,P: Discovery
-    D->>P: UDP broadcast to :8158 with hostname, port
+    D->>P: UDP broadcast to :8158, port 7195, every 2 s
     P->>D: TCP connect to hostname:port
     Note over D,P: Session setup, 9-byte binary header
-    D->>P: HELLO, DISPLAY_INFO (848 x 304)
+    D->>P: HELLO 2.0.9, DISPLAY_INFO (848 x 304)
     P->>D: HELLO_OK, DISPLAY_OK, IDENTITY, PHONE_READY
-    D->>P: DASH_READY, PIXEL_SET, CODING_SET
-    P->>D: time, launcher state, SUBSCRIBE, OK replies
+    D->>P: DASH_READY (no PIXEL_SET, no CODING_SET)
+    P->>D: time, launcher state, SUBSCRIBE
     Note over D,P: Live, until 15 s of silence
     D->>P: FRAME_WANTED (incremental)
     P->>D: FRAME: JPEG, held until the screen changes
@@ -52,13 +54,13 @@ sequenceDiagram
     D-->>P: PING / PONG every 2 s, both ways
 ```
 
-*mySPIN connection on the V4: 5 phases, 17 messages.*
+*mySPIN connection on the V4 (bike, 1 Dec 2026): 5 phases, 17 messages.*
 
-The phone speaks first only on Bluetooth (detect, init); on TCP the dashboard leads every step. On the bike the Pi went from key-on to Ducati Connect ready in about 53 s, most of it the Pi's own boot (28 s) and Wi-Fi (16 s).
+The phone speaks first only on Bluetooth (detect, init); on TCP the dashboard leads every step. On the bike the Pi went from key-on to Ducati Connect ready in about 53 s, most of it the Pi's own boot (28 s) and Wi-Fi (16 s). The ESP32, already running at key-on, went from the bike's first link to a live session in 20–38 s (bike, 1 Dec 2026; see Bike behaviour and timing).
 
 ## Bluetooth control channel
 
-The phone publishes an RFCOMM service and the dashboard connects to it as the client. Over it, the two sides exchange newline-terminated JSON until the phone knows how to join the bike's Wi-Fi. The channel then stays open, and the bike reopens it at every key-on and after a radio dropout.
+The phone publishes an RFCOMM service and the dashboard connects to it as the client. Over it, the two sides exchange newline-terminated JSON until the phone knows how to join the bike's Wi-Fi. The channel then stays open, and the bike reopens it at every key-on and after a radio dropout. What else the phone's Bluetooth must offer is in "What the phone's Bluetooth side must offer (V4)" below.
 
 **Service the phone must publish (observed in `mtspi/bluez.py`).**
 
@@ -71,7 +73,7 @@ The phone publishes an RFCOMM service and the dashboard connects to it as the cl
 | Security | no authentication required on the service; the link itself is bonded beforehand from the dashboard's pairing menu (SSP numeric comparison, phone agent `DisplayYesNo`) |
 | Extended inquiry response | **must list the service class UUID** when the bike pairs (bike, ESP32, 1 Dec 2026; see below) |
 
-**How the bike finds the service (bike, ESP32, 1 Dec 2026).** The V4 never browses the phone's SDP records. At each connection it searches six fixed service classes one by one (Hands-Free AG `0x111F`, A2DP source `0x110A`, AVRCP target `0x110C`, PBAP server `0x112F`, Dial-Up Networking `0x1103`, PnP `0x1200`) and never the mySPIN UUID. It opens channel 22 only if the mySPIN UUID was in the phone's extended inquiry response (EIR) during its Pairing › Phone search. BlueZ puts every registered profile's UUID in the EIR, so MTS Pi never noticed; an ESP32 with Bluedroid must add it (Bluedroid's own copy is byte-reversed). A changed EIR needs one new pairing from the dashboard; after that the bike opens channel 22 at every key-on.
+**How the bike finds the service (bike, ESP32, 1 Dec 2026).** The V4 never browses the phone's SDP records in general. On a link, it first searches six fixed service classes one by one (Hands-Free AG `0x111F`, A2DP source `0x110A`, AVRCP target `0x110C`, PBAP server `0x112F`, Dial-Up Networking `0x1103`, PnP `0x1200`). Then, just before it opens channel 22, it runs an SDP search for the mySPIN UUID itself (ESP32 Bluetooth capture, 13:02). It does that only if the mySPIN UUID was in the phone's extended inquiry response (EIR) during its Pairing › Phone search. So the EIR decides whether the bike tries mySPIN at all, and the SDP record gives it the channel. (Corrected 1 Dec 2026: an earlier version of this paragraph, from the morning's capture, said the bike never searches for the mySPIN UUID.) BlueZ puts every registered profile's UUID in the EIR, so MTS Pi never noticed; an ESP32 with Bluedroid must add it. A changed EIR needs one new pairing from the dashboard; after that the bike opens channel 22 at every key-on.
 
 **Line format (observed).** One JSON object per line, UTF-8, compact separators, ended by `\n`:
 
@@ -90,14 +92,49 @@ The phone publishes an RFCOMM service and the dashboard connects to it as the cl
 5. Phone → `phoneWlanStateNotification` with `{"phoneWlanState":"READY"}`, then `phoneWlanStateRequest` with `{}`
 6. Bike → `{"type":"iviWlanStateResponse","payload":{"iviWlanState":"READY"}}`
 7. Phone asks for credentials, choosing the request by the bike's answer in step 4:
-   - P2P + PIN → `phoneWlanP2PPinConnectionRequest` with `{}`; bike answers `iviWlanP2PPinConnectionResponse` with `{"deviceName":"DIRECT-..-p2p-mw-myspin","pin":"12345670"}`
+   - P2P + PIN → `phoneWlanP2PPinConnectionRequest` with `{}`; the V4 answers `iviWlanP2PPinConnectionResponse` with `{"deviceName":"WLAN DUCATI#<nnnn>","frequencyBand":"2.4","pin":"<8 characters>"}` (bike, ESP32, 1 Dec 2026). `deviceName` is the bike's Wi-Fi Direct device name, not the group's SSID
    - P2P + PBC → `phoneWlanP2PPbcConnectionRequest` with `{"deviceName":"<phone BT name>"}`; bike answers `iviWlanP2PPbcConnectionResponse` with `{"deviceName":"…"}`
    - AP → `phoneWlanAPConnectionRequest` with `{}`; bike answers `iviWlanAPConnectionResponse` with `{"ssid":"…","password":"…","frequencyBand":"…"}`
 8. The phone joins Wi-Fi (next section), then sends `phoneWlanStateNotification` with `{"phoneWlanState":"CONNECTED"}`.
 
 Other types the phone understands: `iviWlanStateNotification`, `iviWlanStateRequest` (the phone answers `phoneWlanStateResponse`), `iviErrorNotification` / `iviError` (treated as a wireless failure), `iviUnknownTypeNotification` (the bike refused a message type). The phone answers an unknown type with `phoneUnknownTypeNotification` carrying `unknownType`.
 
-**What the V4 chooses.** The bike, not the phone, picks the link. On the V4 it is **P2P with a PIN** for `phoneOS` `"Android"`: comments in `mtspi/session.py` (bike tests on 16 Nov 2026) describe a group named `DIRECT-..-p2p-mw-myspin`, owned by the bike, joined with the PIN it sends. Seen on the bike by the ESP32 (1 Dec 2026): `iviWlanP2PPinConnectionResponse` carries `{"deviceName":"WLAN DUCATI#<nnnn>","frequencyBand":"2.4","pin":"<8 chars>"}`; the group's name changes at every key-on; a legacy (non-P2P) WPS-PIN enrollee is accepted. With `phoneOS` `"iOS"` the bike answers AP + `PSK`, but answers every `phoneWlanAPConnectionRequest` with `iviErrorNotification` `{"iviError":"INTERNAL"}`: an iPhone reaches mySPIN through iAP2, not this channel.
+**What the V4 chooses (bike, 1 Dec 2026).** The bike, not the phone, picks the link. For `phoneOS` `"Android"` the V4 answers **P2P with a PIN**. Its `iviWlanP2PPinConnectionResponse` carries `deviceName` `WLAN DUCATI#<nnnn>` (the bike's Wi-Fi Direct device name), `frequencyBand` `"2.4"` and an 8-character `pin`. The group itself is a Wi-Fi Direct group the bike owns, on 2.4 GHz with WPS on; its SSID (the ESP32 saw `DIRECT-OWp2p-mw-myspin`, comments in `mtspi/session.py` write `DIRECT-..-p2p-mw-myspin`) changes at every key-on (`DIRECT-OW…`, `-fp…`, `-Th…`, `-gP…`), so the phone runs WPS every time. A legacy (non-P2P) WPS-PIN enrollee is accepted, but the V4 then drops a client that is not a Wi-Fi Direct client about 5 s after the phone's `CONNECTED`; see "Joining the group" below. With `phoneOS` `"iOS"` (exact case) the bike answers AP + `PSK`, but answers every `phoneWlanAPConnectionRequest` with `iviErrorNotification` `{"iviError":"INTERNAL"}`: an iPhone reaches mySPIN through iAP2, not this channel.
+
+### What the phone's Bluetooth side must offer (V4)
+
+Found on the bike with the ESP32 on 1 Dec 2026, one setting off at a time with the bike's Bluetooth confirmed off before each key-on (`mts-esp32/firmware/components/bt_link/bt_link.c`).
+
+| Item | Needed? | Detail |
+| --- | --- | --- |
+| mySPIN UUID in the EIR | **yes** (bike) | 128-bit UUIDs go into the EIR least-significant byte first: `b1 6f 71 b9 76 02 01 a2 67 43 38 81 4e 95 fd 31`. Bluedroid adds the UUID of a raw SDP record by itself in written order, which reads back as `b16f71b9-7602-…`; remove that copy and add the correct one. The bike reads the EIR only in its Pairing › Phone search, so a change needs a new pairing |
+| SDP record | **yes** (bike) | service class `31fd954e-…`, name `MySpinBluetooth`, RFCOMM channel 22 |
+| HFP Audio Gateway | **probably** | in the one run without it the bike connected and dropped every few seconds and never opened channel 22, but that run also hit a Bluedroid fault (two links to the bike at once), so it is confounded and worth repeating |
+| Class of device | used: `0x7A020C` | major class phone, minor smartphone, service bits telephony, audio, object transfer, capturing and networking. A phone class gets the device listed in Pairing › Phone (ESP32 B1); whether the dashboard filters on it was not tested |
+| Pairing | SSP numeric comparison | the dashboard shows the code and the rider accepts there; the phone accepts on its side without asking |
+| PBAP server, Device ID record, A2DP, AVRCP | **no** (bike) | Ducati Connect worked with each off. With PBAP on, the bike reads every phonebook and call list at each connection |
+
+**The HFP answers the bike waits for (bike, ESP32, 1 Dec 2026).** Right after the service-level connection the bike asks the 27.007 identity and status questions. An unanswered `AT+CLCC` left it waiting, ERROR answers once made it drop HFP after 4 s, and a text answer without a final `OK` made it wait 5 s each time. What the ESP32 answers (every reply ends with `OK`):
+
+| Command | Answer |
+| --- | --- |
+| `AT+CIND?` | call 0, call setup 0, service 1, signal 4, roaming 0, battery 5, call held 0 |
+| `AT+COPS?` | an operator name (the ESP32 sends its own name) |
+| `AT+CLCC` | no calls: just `OK` |
+| `AT+CNUM` | no subscriber number: just `OK` |
+| `AT+CREG?` | `+CREG: 0,1` |
+| `AT+CGMI` / `AT+CGMM` / `AT+CGMR` / `AT+CGSN` | `Google` / `Pixel 7` / `14` / fifteen zeros |
+| `AT+NREC` | handled by the stack |
+
+### Bike behaviour and timing
+
+**The bike connects by itself at key-on, but drops that first link (bike, ESP32, 1 Dec 2026; capture 13:02).** This corrects the 30 Nov note in `system/wifi-mode.sh` that the bike does not open the link by itself. At key-on the bike pages its bonded phone, runs its six SDP searches and opens HFP. About 4.5 s later (4.3 s in another run) it closes HFP itself, then looks up mySPIN over SDP, opens channel 22, does not answer the phone's `phoneDetectRequest`, and closes it 2 s later. The idle link then ends. A link that the phone opens to the bike after that holds.
+
+- **Not the link role:** with the phone made central on the bike's link (Role Change, success), the drop was the same (13:12).
+- **Not who opens HFP:** when the phone reopens HFP on that link 0.2 s after the bike closes it, the link stays up, but the bike still probes channel 22 once unanswered and opens it for real about 6 s later (13:19).
+- So it looks like a fixed routine of the bike's first attempt after key-on (inferred). The fastest recovery found: the phone calls the bike 0.5 s after that first link ends (13:14: first link to session live in 20 s).
+
+**Timing, key-on to session live (bike, ESP32, 1 Dec 2026, one run each):** 20 s (13:14), 25 s (13:12), 27 s (13:19), 33 s (14:06), 35 s (12:00) and 38 s (10:53). Within that, channel 22 to the phone on the bike's Wi-Fi took 8–16 s, and the session was live about 2 s after the phone had an address. The phone should also page the bike on its own while no link is up (the ESP32 does every 15 s), but a page still pending when the bike connects at key-on made Bluedroid lose track of the bike's link (bike, 12:28).
 
 **A lead for the ESP32.** `mtspi/session.py` mentions a "pro variant" where this RFCOMM service runs on an ESP32 under BTstack (`esp32/btstack_phone`, `mtspi/esp32_bike.py`). Neither file is in this repository, but it shows the author got the Bluetooth half working on an ESP32.
 
@@ -105,7 +142,7 @@ Other types the phone understands: `iviWlanStateNotification`, `iviWlanStateRequ
 
 The phone joins the bike's Wi-Fi Direct group as a client, waits for a UDP broadcast on port 8158 that names the dashboard's address and port, and opens a TCP connection to it. The bike is the server at every step after Bluetooth.
 
-**Joining the group (observed in `mtspi/session.py`, tried on the bike).** The V4 is always the group owner of a persistent group whose device name looks like `DIRECT-..-p2p-mw-myspin`. The Pi:
+**Joining the group (observed in `mtspi/session.py`, tried on the bike).** The V4 is always the group owner. The control channel names its Wi-Fi Direct device (`WLAN DUCATI#<nnnn>`); the group's SSID is a `DIRECT-…p2p-mw-myspin` name that changes at every key-on. The Pi:
 
 1. scans for P2P peers (`p2p_find`) until one has `device_name` equal to the `deviceName` from the control channel;
 2. waits up to 12 s for that peer to show it owns a group (bit 0 of `group_capab`), because right after the dashboard says Wi-Fi is ready the group can be missing for a few seconds;
@@ -113,6 +150,34 @@ The phone joins the bike's Wi-Fi Direct group as a client, waits for a UDP broad
 4. takes an IPv4 address from the bike's DHCP server and installs no default route (the bike's network has no internet).
 
 On the AP branch the phone simply joins `ssid` with `password` as an ordinary WPA2 client.
+
+**The V4 keeps only a Wi-Fi Direct client on its group (bike, 1 Dec 2026).** A legacy (non-P2P) WPS-PIN enrollee is accepted: ESP-IDF's stock enrollee got a 64-character passphrase and a DHCP address in about 7 s. But the bike then turned its Wi-Fi off about 5 s after the phone's `CONNECTED` (`iviWlanState` `DISABLED`, then `READY`), every time, before any announcement. MTS Pi, joining through `wpa_supplicant`'s P2P client on the same bike, was kept. The ESP32 was kept too once it did two things:
+
+1. **It sends the Wi-Fi Direct (P2P) information element**, vendor-specific element `dd`, OUI `50:6F:9A`, type `09` (Wi-Fi P2P specification), in its probe requests and its association requests. Attributes are id u8, length u16 little-endian, data; the WSC fields inside Device Info are big-endian. The ESP32's bytes (`mts-esp32/firmware/components/wifi_join/wifi_join.c`):
+
+   ```
+   probe request:
+   dd 11 50 6f 9a 09                 vendor IE, Wi-Fi Alliance P2P
+   02 0200 25 00                     P2P Capability: device 0x25 (service discovery, concurrent
+                                     operation, invitation; the bike's own value), group 0x00
+   06 0500 58 58 04 51 06            Listen Channel: country "XX" + 0x04, operating class 81, channel 6
+
+   association request (name "MTS ESP32", 9 bytes):
+   dd 2a 50 6f 9a 09
+   02 0200 25 00                     P2P Capability, as above
+   0d 1e00                           Device Info, 30 bytes:
+      <6 bytes>                        P2P device address: the station address with the
+                                       locally administered bit set (as Android does)
+      01 88                            config methods: keypad, push button, display
+      00 0a 00 50 f2 04 00 05          primary device type: telephone, smartphone (dual mode)
+      00                               no secondary device types
+      10 11 00 09 "MTS ESP32"          WSC Device Name
+   ```
+
+   A test group owner on the Pi recorded the ESP32 as a P2P client (`AP-STA-CONNECTED … p2p_dev_addr=…`). Turned off on the bike (12:44–12:55), the ESP32 joined and went live, then the bike turned its Wi-Fi off about 5 s later, over and over.
+2. **It keeps the association the WPS enrollee made.** ESP-IDF's enrollee reconnects with the new key by itself; the ESP32 used to disconnect and join again, which the bike read as its phone leaving (`CONNECTED`, then `DISABLED` 30 ms later). `wpa_supplicant` reassociated in the same second.
+
+After a failed WPS exchange or a lost group the phone should ask for credentials again (`phoneWlanStateRequest`, then a new credential request on `READY`): the group comes back under a new name. Scanning only the social channels 6, 1 and 11 first (then all channels if those come up empty) is the ESP32's own choice for speed (PIN to joined: 12 s → 6 s); the bike's group was on channel 6 on 1 Dec 2026 (the firmware's comment says it has used all three).
 
 **Discovery (observed).** The phone binds UDP `0.0.0.0:8158` with `SO_BROADCAST`, `SO_REUSEADDR` and `SO_REUSEPORT` and waits (60 s by default) for one datagram holding a JSON object:
 
@@ -127,7 +192,7 @@ On the AP branch the phone simply joins `ssid` with `password` as an ordinary WP
 | `version` | integer (a string such as `"1.2"` is rejected) |
 | `identification` | required, any value |
 
-The values above are placeholders: the real address, port and identification the V4 announces were not recorded in this repository. Log the first datagram on your ESP32 and you will have them.
+The values above are placeholders for the format. **What the V4 announces (bike, 1 Dec 2026, ESP32 and MTS Pi):** the first datagram arrives about 1 s after the phone's `CONNECTED` and repeats every 2 s. `hostname` is the group's gateway, which is the dashboard itself (`201.10.25.1` in the recorded runs; the phone got `201.10.25.15`), `port` is **7195**, and `version` is 2. The ESP32 now connects to the gateway on port 7195 as soon as it has an address, without waiting for the datagram. The exact contents of `identification` and of any other keys are not written down in the sources this document draws on. The bench fake dashboard (`mts-esp32/bench/fake_dashboard.py`) announces `{"version":2,"type":"TCP","hostname":…,"port":7195,"btname":…,"identification":{"manufacturer":"Ducati","vendor":"GEN3","model":"ICC_6_5","version":"1.0"}}`, but its `btname` is a bench value and it is not stated that this shape was copied from the bike's datagram: treat it as unverified.
 
 **TCP.** The phone connects to `hostname:port` with a 10 s timeout and sets `TCP_NODELAY`. If the session ends, it goes back to listening on UDP 8158 and starts again; the bike re-announces.
 
@@ -176,7 +241,7 @@ Every packet is a 9-byte little-endian header followed by a body, and the dashbo
 | 162 | PEER\_QUERY | D→P | u8, u32, u32 (2.0; ignored during setup) |
 | 169 | INIT\_EXTENSION | D→P | u16, u16 (2.0) |
 
-**Setup sequence (protocol 1.2, captured from the phone code against a scripted dashboard).**
+**Setup sequence (protocol 1.2, captured from the phone code against a scripted dashboard).** The V4 runs 2.0.9 and skips steps 4 and 5; its own sequence is in "What the V4 sends" below.
 
 1. D: HELLO 1.2.0 → P: HELLO\_OK
 2. D: DISPLAY\_INFO → P: DISPLAY\_OK, then IDENTITY, then PHONE\_READY
@@ -192,7 +257,7 @@ Every packet is a 9-byte little-endian header followed by a body, and the dashbo
 
 The IDENTITY the phone sends for 1.2, as bytes: `0e 00000000 2c000000 01 1500 "mySPIN Android Server" 01 01 01 06000000 01 0700 "Android" 01 0000`. The phone presents itself as mySPIN's Android server; features = 2 (1.1), 6 (1.2) or 14 (2.0).
 
-**Revision differences.** 1.1 has no DASH\_READY/PHONE\_READY exchange (the phone goes live right after DISPLAY\_INFO) and no SUBSCRIBE. 2.0 adds the screen id and timestamp fields, INIT\_EXTENSION and PEER\_QUERY, and drops the product name from IDENTITY. Which revision the V4 announces is not recorded here: an ESP32 should accept all three and branch on the HELLO it receives.
+**Revision differences.** 1.1 has no DASH\_READY/PHONE\_READY exchange (the phone goes live right after DISPLAY\_INFO) and no SUBSCRIBE. 2.0 adds the screen id and timestamp fields, INIT\_EXTENSION and PEER\_QUERY, and drops the product name from IDENTITY. The V4 announces **2.0.9** (bike, 1 Dec 2026; see "What the V4 sends" below). A phone written for other dashboards should still branch on the HELLO it receives; one written for the V4 only can implement 2.0, as the ESP32 does.
 
 **Keep-alive (observed).** The phone sends PING every 2 s with a counter; the dashboard answers PONG with the same number. The phone also answers the dashboard's PINGs. If nothing arrives from the dashboard for 15 s, the phone drops the session.
 
@@ -212,8 +277,52 @@ side on the wire, so the inferred parts above are now observed for this bike:
   twice, non-incremental, full screen. The phone answered JPEG (coding 1) with pixel\_format 3, byte\_order 2,
   level 4 from DISPLAY\_INFO, about 25 kB per frame, 0.24 s after the request.
 - Joystick: DASH\_CUSTOM kind 5, code 1 PRESS / 2 RELEASE, 9 data bytes: key u8, u32 dashboard timestamp, 4 zero
-  bytes. BACK (14) leaves Ducati Connect (DASH\_STATE value 1).
+  bytes. BACK (14) leaves Ducati Connect (DASH\_STATE value 1). See Joystick input.
 - The phone's PING every 2 s is answered with PONG. VEHICLE\_VALUE answers the subscription for codes 1-128.
+- After the phone reconnects while Ducati Connect is already open, the V4 does **not** send DASH\_STATE value 0
+  again: it just asks for frames (ESP32, bike, 12:00). A phone should treat a FRAME\_WANTED as "shown".
+- When a frame stalled for 10 s on a slow Wi-Fi link, the dashboard reset the TCP connection (ESP32, bike, 14:14);
+  the phone reconnected in 1 s.
+
+The ESP32's session (`mts-esp32/firmware/components/session/session.c`) was written from this recording, checked
+against `mts-esp32/bench/fake_dashboard.py` (which replays the V4's recorded bytes), and showed its own screen in
+Ducati Connect on the bike at 10:54 on 1 Dec 2026, with no `myspin` code.
+
+**2.0 byte examples** (the layouts `session.c` sends and `fake_dashboard.py` replays). FRAME\_WANTED, the V4's
+request for the whole screen, not incremental:
+
+```
+19 00000000 0d000000             header: opcode 25, body length 13
+00000000                         screen = 0 (2.0)
+0000 0000 5003 3001              x=0 y=0 w=848 h=304
+00                               incremental = 0 (1 for the held requests)
+```
+
+FRAME, the phone's answer, 848×304 JPEG:
+
+```
+1a 00000000 <26 + n, u32>        header: opcode 26
+00000000                         screen = 0 (2.0), copied from FRAME_WANTED
+01                               marker
+0000 0000 5003 3001              x=0 y=0 w=848 h=304
+03 02                            pixel_format 3, byte_order 2 (from DISPLAY_INFO: the V4 sends no PIXEL_SET)
+01000000                         coding = 1 (JPEG)
+04                               level 4 (from DISPLAY_INFO)
+64 64                            two constant bytes, 100 and 100 (meaning unknown)
+<n, u32> ffd8ffe0 ... ffd9       picture, n bytes
+```
+
+A joystick event as the V4 sent it (RIGHT pressed, from the recording):
+
+```
+43 00000000 0e000000             header: opcode 67, body length 14
+05                               kind = 5 (rider key)
+0100                             code = 1 PRESS (2 RELEASE, 3 LONG_PRESS)
+0900                             size = 9
+21                               key = 33 RIGHT
+1c450100                         dashboard timestamp, u32 (0x0001451c; ms, inferred)
+00000000                         four zero bytes (meaning unknown)
+```
 
 Decoder: `mts-esp32/tools/myspin-decode.py`; the recording itself stays out of the repositories.
 
@@ -227,9 +336,11 @@ The dashboard pulls frames: it sends FRAME\_WANTED for a rectangle, and the phon
 - Each later request has `incremental = 1`. The phone **holds** it until the screen content changes, then answers immediately. In the test, a held request was answered 5 ms after a joystick event changed the picture, and not at all during 1.5 s with no change.
 - The dashboard sends its next FRAME\_WANTED after receiving a FRAME, so one request is outstanding at a time. Frame rate is set by how fast the phone produces pictures: the Pi measured 7–13 fps on the bike with CarPlay.
 - The phone answers the requested area (`x`, `y`, `width`, `height`), and the FRAME repeats it. Only screen 0 exists; a request for any other screen is an error.
+- **The V4 always asks for 0,0 848×304**, incremental or not (bike, 1 Dec 2026). A FRAME for a smaller rectangle (its own JPEG, the FRAME header carrying that rectangle) is accepted on the wire and the next request follows, but it is **not displayed**: the screen keeps the last whole frame (ESP32, bike, 14:11). Send whole frames.
+- The V4's first full-screen request comes twice in a row; MTS Pi and the ESP32 answer it once (bike).
 - The phone checks sizes: each side at most 4096, area at most 2 097 152 pixels.
 
-**FRAME example (protocol 1.2), 848×304 JPEG.**
+**FRAME example (protocol 1.2), 848×304 JPEG.** For the V4's 2.0 layout, with the screen field, see "2.0 byte examples" above.
 
 ```
 1a 00000000 <len u32>            header, opcode 26
@@ -258,7 +369,15 @@ The dashboard pulls frames: it sends FRAME\_WANTED for a rectangle, and the phon
 | 3 = ARGB32 | A R G B: `ff ff 00 00` | B G R A: `00 00 ff ff` |
 | 4 = RGBA32 | R G B A: `ff 00 00 ff` | A B G R: `ff 00 00 ff` |
 
-Which codings and pixel format the V4 offers is not recorded in this repository. The Pi's picture-quality setting changes JPEG quality and the frame rate on the bike with it, which suggests the V4 selects JPEG (inferred). A raw 848×304 RGB565 frame is 515 kB, which is why JPEG matters for an ESP32 (see the ESP32 plan).
+**What the V4 offers (bike, 1 Dec 2026, recorded).** DISPLAY\_INFO says `coding_mask` `0x5` (JPEG and raw; no zlib), preferred coding 0, pixel\_format 3, byte\_order 2, level 4. The V4 sends no PIXEL\_SET and no CODING\_SET; MTS Pi and the ESP32 answer JPEG with the pixel format, byte order and level from DISPLAY\_INFO, and the dashboard displays it. Raw would be ARGB32 little-endian, about 1 MB per 848×304 frame, so JPEG is the practical choice; raw was not tried.
+
+**JPEG as the V4 displays it (bike, 1 Dec 2026).**
+
+- **Baseline, 4:2:0 chroma subsampling.** Frames from the ESP32's encoder (esp\_new\_jpeg) in 4:2:2 were received on the wire but not displayed (the menu stayed put, 12:20–12:43). Every picture the V4 has shown was 4:2:0. Whether the V4 refuses every 4:2:2 JPEG, or only that encoder's output, is open: a 4:2:2 picture made with PIL would settle it.
+- **Size and throughput.** The bike's Wi-Fi, shared with its Bluetooth on the phone side, carried 25–290 KB/s for the ESP32's frames: about 25 KB/s with the Bluetooth link out of sniff mode (14:14), 67–190 KB/s with the link in sniff mode, depending on the ESP32's coexistence setting (14:19), up to about 290 KB/s for small frames (14:25). One 848×304 status screen came out at 28 KB at quality 60, 20 KB at 30 and 15 KB at 15; text stayed readable at 15–30 (rider). MTS Pi's frames were about 25 kB. The ESP32 now uses quality 20; its software encoder takes about 0.7 s per frame whatever the quality.
+- A 10 s stall in sending one frame made the dashboard reset the TCP connection (14:14).
+
+The Pi's picture-quality setting changes JPEG quality and the frame rate on the bike with it (README). A raw 848×304 RGB565 frame would be 515 kB, which is why JPEG matters for an ESP32 (see the ESP32 plan).
 
 ## Joystick input
 
@@ -275,7 +394,7 @@ The handlebar joystick reaches the phone as DASH\_CUSTOM (opcode 67) with kind 5
 88 13 00 00              dashboard time in ms (u32)
 ```
 
-That example is DOWN, CLICK, at 5000 ms. The phone also accepts the data without the timestamp (1 byte).
+That example is DOWN, CLICK, at 5000 ms, as the phone code accepts it. The phone also accepts the data without the timestamp (1 byte). **The V4 sends 9 data bytes** (size 9): key u8, u32 timestamp, then 4 zero bytes; see the 2.0 example under "What the V4 sends" (bike, 1 Dec 2026).
 
 | Key code | Key |  | Action code | Action |
 | --- | --- | --- | --- | --- |
@@ -288,11 +407,24 @@ That example is DOWN, CLICK, at 5000 ms. The phone also accepts the data without
 | 20 | ROTATE\_CW |  |  |  |
 | 21 | ROTATE\_CCW |  |  |  |
 
-**What the real V4 sends (README, bike, 16 Nov 2026).** Left, right and centre arrive only as CLICK. Up and down arrive as PRESS, then LONG\_PRESS after about 0.9 s if held, then RELEASE. Holding left belongs to the bike (it leaves Ducati Connect). A held centre press never arrives, and there is no BACK key on this bike. ROTATE\_CW/CCW are in the table but the V4 joystick has no wheel. So a demo should treat UP/DOWN PRESS and LEFT/RIGHT/OK CLICK as the events to act on.
+**What the real V4 sends.** Two sources, which look different but fit together:
+
+- the README (bike, 16 Nov 2026) describes the events as MTS Pi received them through the `myspin` phone code: left, right and centre "arrive as clicks only"; up and down as press, long press after about 0.9 s, release; holding left belongs to the bike and leaves Ducati Connect; a held centre press never arrives; "no Back key";
+- the wire recording of protocol 2.0.9 (MTS Pi's session, bike, 1 Dec 2026) and the ESP32's own logs the same day: DASH\_CUSTOM kind 5, PRESS (1) then RELEASE (2) for every key, LONG\_PRESS (3) for UP and DOWN only, and a BACK key (14) that closes Ducati Connect.
+
+| Key (code) | On the wire (2.0.9, bike) | README, 16 Nov 2026 | Use in a phone |
+| --- | --- | --- | --- |
+| UP (30), DOWN (31) | PRESS, LONG\_PRESS if held (about 0.9 s), RELEASE | press, long press, release | act on PRESS; LONG\_PRESS is the only hold the phone gets |
+| LEFT (32), RIGHT (33) | PRESS, RELEASE | click only | act on PRESS (or CLICK) |
+| OK (12) | PRESS, RELEASE | click only; a held press never arrives | act on PRESS (or CLICK) |
+| BACK (14) | PRESS, RELEASE, then DASH\_STATE kind 3 value 1 (Ducati Connect closed) | "no Back key"; holding left leaves Ducati Connect | belongs to the bike: do not use it as the phone's back |
+| ROTATE\_CW/CCW (20, 21) | never seen | no wheel | none |
+
+How the two agree (inferred): the V4 has no separate Back button, and the BACK event is most likely what holding the joystick left produces; DISPLAY\_INFO lists the keys the V4 can send as 12, 14, 30, 31, 32, 33. In the recording, the RELEASE of LEFT, RIGHT, OK and BACK follows the PRESS by 0–7 timestamp units, against 170 for UP, so the dashboard seems to emit those keys as an immediate press/release pair, which the phone code reports as a click. CLICK (4) itself was not seen on the wire. A phone should therefore act on PRESS (and on CLICK, for other dashboards), use UP/DOWN LONG\_PRESS for holds, and give "back" to LEFT, as the ESP32 does.
 
 **SOFT\_BUTTON (opcode 31).** A separate message: button u8, action u8 (same action codes), and a u32 timestamp in 2.0. The phone reports it as `SOFTKEY_<n>`. It was not seen from the joystick on this bike.
 
-**Hidden state.** DASH\_STATE kind 3 value 1 means the phone's screen is not visible (the rider left Ducati Connect); value 0 means it is back. The phone drops joystick events while hidden.
+**Hidden state.** DASH\_STATE kind 3 value 1 means the phone's screen is not visible (the rider left Ducati Connect); value 0 means it is back. The phone drops joystick events while hidden. The V4 does not repeat value 0 after the phone reconnects with Ducati Connect open (bike, 1 Dec 2026), so a FRAME\_WANTED should also count as "shown".
 
 **Other DASH\_CUSTOM kinds.** Any kind other than 5 is logged and ignored by the phone.
 
@@ -437,21 +569,21 @@ An ESP32 "phone" that shows Hello World and reacts to the joystick looks feasibl
 
 | Piece | Approach | Notes |
 | --- | --- | --- |
-| Bluetooth pairing | bond once from the dashboard's pairing menu, then reconnect | Accept SSP numeric comparison automatically. Setting the Class of Device to Phone/Smartphone is a safe guess; whether the dashboard filters on it is not known |
+| Bluetooth pairing | bond once from the dashboard's pairing menu, then reconnect | Accept SSP numeric comparison automatically. Class of device Phone/Smartphone (`0x7A020C`) gets it listed in Pairing › Phone (bike, 1 Dec 2026). Put the mySPIN UUID in the EIR and run an HFP Audio Gateway (see "What the phone's Bluetooth side must offer") |
 | RFCOMM service | BTstack (the author's own ESP32 route) or Bluedroid with a custom SDP record | Must publish UUID `31fd954e-…`, name `MySpinBluetooth`, channel 22. Bluedroid's plain SPP server publishes the standard SPP UUID, so a raw SDP record is needed there: check your IDF version supports it |
 | Control JSON | cJSON (bundled with ESP-IDF), line buffer, UUID4 ids | About eight message types; mirror the exact lines in the Bluetooth section |
-| Wi-Fi join | legacy WPS-PIN client to the bike's `DIRECT-…` group (see risk below) | DHCP from the bike; keep the default route off |
-| Discovery | UDP socket on 8158, `SO_BROADCAST`, parse one JSON datagram | Log the first one: it gives the real address and port |
-| Session | TCP client, 9-byte header parser, state machine, PING every 2 s | Copy the Pi's optional messages too (time, PHONE\_STATE launcher, SUBSCRIBE): nobody knows yet which ones the dashboard requires |
+| Wi-Fi join | WPS-PIN client to the bike's `DIRECT-…` group, with the P2P IE in probe and association requests (see risk below) | DHCP from the bike; keep the default route off; keep the enrollee's association (bike, 1 Dec 2026) |
+| Discovery | UDP socket on 8158, `SO_BROADCAST`, parse one JSON datagram | The V4 announces its gateway address and port 7195 (bike, 1 Dec 2026) |
+| Session | TCP client, 9-byte header parser, state machine, PING every 2 s | Copy the Pi's optional messages too (time, PHONE\_STATE launcher, SUBSCRIBE): which ones the dashboard requires is still open |
 | Pictures | 848×304 baseline JPEGs stored in flash | One per demo state, about 5–10 kB each, so a few dozen kB in total |
 
-**The Wi-Fi Direct risk.** ESP-IDF has no Wi-Fi Direct client. A Wi-Fi Direct group owner is still an ordinary WPA2 access point to a legacy client, and P2P group owners are meant to accept legacy clients through WPS. So the plan is: scan for the SSID that matches the `deviceName` from the control channel, then run WPS **PIN** enrollment using the PIN the bike sent. Check that your ESP-IDF version lets you supply the PIN in `esp_wps_config_t` rather than generating one. If that fails, there is a fallback. Join once from Linux with `wpa_supplicant` (as `session.py` does), keep the persistent group's passphrase, and give it to the ESP32 as a plain WPA2 network. This works only if the passphrase stays the same across key-ons, which nobody has checked yet. `session.py` saves the credentials each session precisely to find out.
+**The Wi-Fi Direct risk.** ESP-IDF has no Wi-Fi Direct client. A Wi-Fi Direct group owner is still an ordinary WPA2 access point to a legacy client, and P2P group owners are meant to accept legacy clients through WPS. So the plan is: scan for the SSID that matches the `deviceName` from the control channel, then run WPS **PIN** enrollment using the PIN the bike sent. Check that your ESP-IDF version lets you supply the PIN in `esp_wps_config_t` rather than generating one. If that fails, there is a fallback. Join once from Linux with `wpa_supplicant` (as `session.py` does), keep the persistent group's passphrase, and give it to the ESP32 as a plain WPA2 network. This works only if the passphrase stays the same across key-ons. **Outcome (bike, 1 Dec 2026):** the stock ESP-IDF WPS-PIN enrollee works with the bike's PIN; the fallback does not, since the group's name changes at every key-on; and the bike keeps only a client that sends the P2P IE (level 2 below, IE part only). See "The V4 keeps only a Wi-Fi Direct client on its group".
 
 **The JPEG problem.** The ESP32 has no JPEG encoder in hardware. For this demo, avoid encoding on the device:
 
 - Render the screens on your computer (Hello World, plus one highlighted arrow or label for each of UP, DOWN, LEFT, RIGHT, OK) and embed the JPEGs in flash.
 - On a key event, pick the matching JPEG, bump the version counter, and answer the held FRAME\_WANTED at once.
-- For dynamic text later: a software encoder (for example bitbank2's JPEGENC, which encodes in strips without a full frame buffer) or the zlib coding if the dashboard's `coding_mask` includes 2. A mostly black screen compresses to a few kB, and zlib is in the ESP32 ROM. Check `coding_mask` in the first DISPLAY\_INFO you log.
+- For dynamic text later: a software encoder (for example bitbank2's JPEGENC, which encodes in strips without a full frame buffer) or the zlib coding if the dashboard's `coding_mask` includes 2. The V4's does not (`0x5`, JPEG and raw; bike, 1 Dec 2026), so on the V4 it is JPEG. The ESP32 now encodes 4:2:0 JPEGs on the device (esp\_new\_jpeg, about 0.7 s per frame).
 
 **Milestones, each tested on its own.**
 
@@ -460,7 +592,7 @@ An ESP32 "phone" that shows Hello World and reacts to the joystick looks feasibl
 3. **Wi-Fi.** Join the bike's group with the PIN and get a DHCP address.
 4. **Discovery and handshake.** Log the UDP datagram, HELLO and DISPLAY\_INFO in hex. These answer the open questions: protocol revision, coding mask, pixel format, real port.
 5. **Hello World.** Answer every FRAME\_WANTED with the static JPEG and keep PING/PONG going. Then open Ducati Connect on the dashboard.
-6. **Joystick.** Parse DASH\_CUSTOM kind 5, print each key and action on serial, and switch the JPEG. Remember the V4 sends UP/DOWN as PRESS/LONG\_PRESS/RELEASE and the others as CLICK only.
+6. **Joystick.** Parse DASH\_CUSTOM kind 5, print each key and action on serial, and switch the JPEG. On the wire the V4 sends PRESS and RELEASE for every key and LONG\_PRESS for UP/DOWN only (see Joystick input).
 
 ### Wi-Fi Direct on the ESP32
 
@@ -482,7 +614,7 @@ If the group's passphrase stays the same across key-ons, the ESP32 can skip WPS 
 
 **Watching the radio.** The Mac's Wireless Diagnostics app has a built-in Wi-Fi sniffer that writes pcap files for Wireshark. Record the Pi's working join as a reference trace, then compare the ESP32's attempts with it frame by frame.
 
-**Recommended order:** the Pi experiment, then level 1 on the ESP32, and level 2 only if the bike insists on seeing a Wi-Fi Direct client.
+**Recommended order:** the Pi experiment, then level 1 on the ESP32, and level 2 only if the bike insists on seeing a Wi-Fi Direct client. **Outcome (bike, 1 Dec 2026):** it does. Level 1 plus the P2P IE from level 2 (no Provision Discovery) was enough; the bytes are in "The V4 keeps only a Wi-Fi Direct client on its group".
 
 ### Development environment
 
@@ -536,7 +668,7 @@ Doom is the famous "runs on everything" target, and it fits this build the same 
 
 - **RAM and flash:** Doom needs a few MB of working set and a \~4 MB WAD, so a WROVER (8 MB PSRAM) plus ≥4 MB flash, not a bare ESP32.
 - **CPU:** the software renderer plus the per-frame scale + JPEG + Wi-Fi is heavy; on the original ESP32 expect single-digit fps — fine for Pong, sluggish for a shooter.
-- **Input:** on the real V4, LEFT/RIGHT are click-only (no hold), so turning is step-by-step; UP/DOWN hold for forward/back, OK fires. Playable as a tech demo, awkward as real Doom.
+- **Input:** on the real V4, LEFT/RIGHT have no long press (no hold), so turning is step-by-step; UP/DOWN hold for forward/back, OK fires. Playable as a tech demo, awkward as real Doom.
 
 It fits best on the **ESP32-P4** (the CarPlay-side chip): enough CPU to run Doom and a hardware JPEG encoder, so Doom becomes just another frame source → SPI → the original ESP32 → mySPIN, reusing the CarPlay plumbing with Doom in place of CarPlay. Use [Freedoom](https://freedoom.github.io/) (free/libre assets) with the GPL Doom engine, so nothing recreates id's content — it is porting existing open-source software. Effort from an existing ESP32 Doom port: one to two weeks, almost all of it fps, RAM and input, not the bike link.
 
@@ -645,23 +777,28 @@ A note on Raspberry Pi choices, since it is easy to grab the wrong Zero:
 - **The closed `myspin/` binaries are aarch64 (64-bit).** Any board that runs the reference code (`mtspi/session.py`) or the bench tools must be 64-bit. The original **Pi Zero W is ARMv6, 32-bit** — it cannot load them. The **Pi Zero 2 W (Cortex-A53) is 64-bit** and can, as are the Pi 3 A+ and Pi 4.
 - **USB OTG:** every Zero has an OTG data port (host or gadget), so hosting the iPhone over USB for wired CarPlay is not the obstacle on either board.
 - **CPU:** the original Zero W is a single ARMv6 core — fine for a light standalone mySPIN Hello World (Track 1) running your own code, but marginal for wired CarPlay, and much of the CarPlay-receiver software (Rust / GStreamer) targets ARMv7+/NEON, which it lacks. The Zero 2 W (quad Cortex-A53) is the right small board.
-- **Wi-Fi band:** both Zeros are 2.4 GHz-only; only the Pi 3 A+/3B+/4 are dual-band. If the bike's mySPIN group is 5 GHz, neither Zero can join it — an open question until the band is logged.
+- **Wi-Fi band:** both Zeros are 2.4 GHz-only; only the Pi 3 A+/3B+/4 are dual-band. The bike's mySPIN group is on 2.4 GHz (bike, 1 Dec 2026: `frequencyBand` `2.4`), so both Zeros can join it.
 
 Guidance: develop Track 1 on whatever Pi you have (a shelf Zero W can host your own implementation); for the CarPlay design, and for running the reference code and the bench tools, use a 64-bit Pi Zero 2 W.
 
 ## Open questions
 
-Six facts about the real V4 are not in this repository. All of them come out of the first logs in milestones 2–4, or from one Pi session with logging on (`/var/lib/mtspi/run-*/`).
+Updated 1 Dec 2026, after the first sessions on the bike. Answered questions are struck through and kept for the record.
 
-| Question | Why it matters | How to answer it |
+| Question | Why it matters | Status or how to answer it |
 | --- | --- | --- |
-| Protocol revision in the dashboard's HELLO (1.1, 1.2 or 2.0) | field layouts and setup steps differ | the Pi's `hello_received` log line, or the ESP32's first HELLO |
-| `coding_mask`, pixel format and byte order in DISPLAY\_INFO | decides whether zlib/raw are options besides JPEG | the Pi's `display_described` log line |
-| Real UDP announcement: address, port, identification | the TCP target | the first datagram on port 8158 |
+| ~~Protocol revision in the dashboard's HELLO (1.1, 1.2 or 2.0)~~ | field layouts and setup steps differ | answered (bike, 1 Dec 2026): 2.0.9 |
+| ~~`coding_mask`, pixel format and byte order in DISPLAY\_INFO~~ | decides whether zlib/raw are options besides JPEG | answered (bike, 1 Dec 2026): `coding_mask` `0x5` (JPEG and raw), pixel\_format 3, byte\_order 2, level 4; no PIXEL\_SET or CODING\_SET |
+| ~~Real UDP announcement: address, port~~ | the TCP target | answered (bike, 1 Dec 2026): the group's gateway, port 7195, version 2, every 2 s from about 1 s after `CONNECTED`. The `identification` contents are not written down in the sources |
 | ~~Does the persistent group's passphrase survive key-off?~~ | decides whether the WPS-free fallback works | answered (bike, 1 Dec 2026): the group's name changes at every key-on, so WPS runs each time |
-| ~~Does the group owner accept a legacy WPS-PIN client?~~ | decides whether the ESP32 can join at all | answered yes (bike, 1 Dec 2026): ESP-IDF's stock WPS enrollee joined in about 7 s |
-| Why does the bike turn its Wi-Fi off 5 s after the phone's `CONNECTED`? | the ESP32 joins, then loses the group before the UDP announcement | suspect: it expects a Wi-Fi Direct client (P2P IE); compare with MTS Pi on a Pi 4 |
-| ~~Does `phoneOS` `"iOS"` get AP mode with a name and password?~~ | would avoid WPS | answered (bike, 1 Dec 2026): AP mode is chosen, but every request fails with `INTERNAL` |
-| Which of the phone's optional messages the dashboard requires (time, launcher state, SUBSCRIBE, Bluetooth-profile text) | lets the ESP32 drop what it does not need | omit them one at a time once the demo works |
+| ~~Does the group owner accept a legacy WPS-PIN client?~~ | decides whether the ESP32 can join at all | answered yes (bike, 1 Dec 2026): ESP-IDF's stock WPS enrollee joined in about 7 s, but see the next row |
+| ~~Why does the bike turn its Wi-Fi off 5 s after the phone's `CONNECTED`?~~ | the ESP32 joined, then lost the group before the UDP announcement | answered (bike, 1 Dec 2026): it keeps only a Wi-Fi Direct client: P2P IE in probe and association requests, and the WPS enrollee's association kept |
+| ~~P2P or AP for Android; does `phoneOS` `"iOS"` get AP mode with a name and password?~~ | would avoid WPS | answered (bike, 1 Dec 2026): `"Android"` gets P2P + PIN; `"iOS"` gets AP + PSK, but every request fails with `INTERNAL` |
+| ~~Does the bike open the Bluetooth link by itself?~~ | decides who pages whom at key-on | answered (bike, 1 Dec 2026): yes, but it drops that first link; a link the phone opens after it holds |
+| Is HFP required? | the ESP32 could drop its HFP Audio Gateway | probably yes; the one run without it was confounded by a Bluedroid fault. Repeat it cleanly |
+| Which of the phone's optional messages the dashboard requires (time, launcher state, SUBSCRIBE, Bluetooth-profile text) | lets the ESP32 drop what it does not need | omit them one at a time; also try `[HFP]` in the profile text, since the ESP32 has no A2DP |
+| Does the V4 refuse every 4:2:2 JPEG, or only esp\_new\_jpeg's? | encoder choice | send a 4:2:2 picture made with PIL |
+| Does the class of device, or the identity strings (HFP `Google`/`Pixel 7`, IDENTITY `Android`), matter? | what a phone must claim to be | untested: only `0x7A020C` and these strings were tried |
+| Why does the bike drop its own first link after key-on? | several seconds of every start-up | not the link role, not who opens HFP (bike, 1 Dec 2026); worked around by calling the bike back |
 
-Unknown and probably safe to ignore for the demo: the second header word (always 0), the two constant 100 bytes in FRAME, the `opaque` and list fields of DISPLAY\_INFO, PEER\_QUERY and INIT\_EXTENSION contents, and the vehicle-data codes.
+Still unknown, and so far safe to ignore: the second header word (always 0), the two constant 100 bytes in FRAME, the `opaque` (`0x335`) and the trailing fields of DISPLAY\_INFO, the four zero bytes after the joystick timestamp, the contents of PEER\_QUERY (`06 00000000 00000000` from the V4) and INIT\_EXTENSION (not in the 2.0.9 recording), and the meaning of each VEHICLE\_VALUE code (the V4 answers codes 1, 2 and 3 with JSON texts such as `{ "status": "not supported" }` and `{"value": false}`).

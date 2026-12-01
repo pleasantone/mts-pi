@@ -5,7 +5,8 @@ metadata:
   type: reference
 ---
 
-Full detail: `REAdocs/myspin-protocol.md`. Phone side observed, dashboard side inferred ([[re-method]]).
+Full detail: `REAdocs/myspin-protocol.md`. Phone side observed; dashboard side inferred until 1 Dec 2026, observed on
+the bike since then for the control channel, Wi-Fi join, announcement and 2.0.9 session ([[re-method]]).
 
 - **Bluetooth:** phone publishes SDP `MySpinBluetooth`, UUID `31fd954e-8138-4367-a201-0276b9716fb1`, RFCOMM
   channel 22; the bike is the client. Newline-terminated JSON `{"id":uuid4,"type":...,"payload":{...}}`, control
@@ -23,20 +24,26 @@ Full detail: `REAdocs/myspin-protocol.md`. Phone side observed, dashboard side i
   chars>"}`. `"iOS"` (exact case) -> AP + `authenticationType` `PSK`, but every `phoneWlanAPConnectionRequest`
   (empty payload) is answered `iviErrorNotification` `{"iviError":"INTERNAL"}` while the bike's Wi-Fi flips
   DISABLED/READY. A real iPhone reaches mySPIN through iAP2, not this channel. Use Android.
-- **Wi-Fi:** V4 = Wi-Fi Direct group owner `DIRECT-..-p2p-mw-myspin` (2.4 GHz, WPS on), joined with WPS PIN
-  (keypad). A legacy (non-P2P) WPS-PIN enrollee is accepted (bike, ESP32 stock ESP-IDF WPS, 1 Dec 2026: 64-char
-  passphrase, DHCP address in about 7 s). The group's name changes at every key-on. Open: the bike turned its Wi-Fi
-  off 5 s after the ESP32's `CONNECTED` and the group vanished (see [[open-questions]]).
+- **Wi-Fi:** V4 = Wi-Fi Direct group owner (2.4 GHz, WPS on), joined with WPS PIN (keypad). `deviceName` is the
+  bike's P2P device name `WLAN DUCATI#<nnnn>`; the group SSID (seen: `DIRECT-OWp2p-mw-myspin`; session.py comment:
+  `DIRECT-..-p2p-mw-myspin`) changes at every key-on. A legacy (non-P2P) WPS-PIN enrollee gets the passphrase
+  (64 chars) and a DHCP address in about 7 s, but is dropped ~5 s after `CONNECTED`: see "Wi-Fi Direct client"
+  below (answered 1 Dec 2026).
 - **Discovery:** UDP broadcast to port 8158, JSON with `hostname` (or `hostname_v6`), `port`, `version` (int),
-  `identification`. Phone then connects TCP.
+  `identification`. Phone then connects TCP. V4 (bike, 1 Dec 2026): hostname = the group's gateway (the
+  dashboard), port 7195, version 2, every 2 s from ~1 s after CONNECTED. `identification` contents not recorded
+  in writing.
 - **TCP header:** u8 opcode, u32 reserved (0), u32 body length, little-endian. Dashboard speaks first (HELLO).
-- **Setup (1.2):** HELLO->HELLO_OK; DISPLAY_INFO->DISPLAY_OK+IDENTITY+PHONE_READY; DASH_READY->(time customs,
+- **Setup (1.2; the V4 runs 2.0.9 and sends no PIXEL_SET/CODING_SET):** HELLO->HELLO_OK; DISPLAY_INFO->DISPLAY_OK+IDENTITY+PHONE_READY; DASH_READY->(time customs,
   PHONE_STATE 4/1, SUBSCRIBE); PIXEL_SET->PIXEL_OK; CODING_SET->CODING_OK; FRAME_WANTED->FRAME.
-- **Frames:** 848x304 on the V4; coding 1 JPEG, 2 zlib, 4 raw. Incremental requests are held until the screen
+- **Frames:** 848x304 on the V4; coding 1 JPEG, 2 zlib, 4 raw. V4 coding_mask 0x5 (JPEG, raw), pixel_format 3,
+  byte_order 2, level 4. Incremental requests are held until the screen
   changes. One request outstanding.
 - **Joystick:** DASH_CUSTOM (67) kind 5, `code` = action (1 PRESS, 2 RELEASE, 3 LONG_PRESS, 4 CLICK, 6 ABORT),
-  data = key u8 (30 UP, 31 DOWN, 32 LEFT, 33 RIGHT, 12 OK, 14 BACK, 20/21 rotate) + u32 ms. Real V4: UP/DOWN
-  press/long/release, others CLICK only. DASH_STATE kind 3 value 1 = phone screen hidden, keys dropped.
+  data = key u8 (30 UP, 31 DOWN, 32 LEFT, 33 RIGHT, 12 OK, 14 BACK, 20/21 rotate) + u32 ms. Real V4 on the wire
+  (2.0.9 recording, 1 Dec 2026): 9 data bytes (key, u32 timestamp, 4 zero bytes); PRESS + RELEASE for every key,
+  LONG_PRESS for UP/DOWN only; BACK 14 belongs to the bike and closes Ducati Connect (probably what holding left
+  sends). The README's "clicks only" for LEFT/RIGHT/OK is how the myspin phone code reported them (inferred). DASH_STATE kind 3 value 1 = phone screen hidden, keys dropped.
 - **Keep-alive:** PING every 2 s, PONG echoes; phone drops the session after 15 s without a dashboard packet.
 - **Wi-Fi Direct client (bike, 1 Dec 2026):** a plain WPS-PIN client is accepted, but the bike keeps the phone on
   its group only if it joins as a P2P client: the P2P IE (Capability + Device Info) in its association request,
@@ -48,8 +55,9 @@ Full detail: `REAdocs/myspin-protocol.md`. Phone side observed, dashboard side i
   PHONE_READY; after DASH_READY the launcher state, audio profiles and SUBSCRIBE; JPEG frames in DISPLAY_INFO's
   format (no PIXEL_SET/CODING_SET from the V4); PING every 2 s. The joystick arrives as DASH_CUSTOM kind 5.
 - **What the V4 needs for Ducati Connect (bike, 1 Dec 2026, one setting off at a time):** the mySPIN UUID in the
-  EIR, the Wi-Fi Direct client IE, and HFP (without HFP the bike reconnects every few seconds and never opens
-  channel 22). Not needed: PBAP, Device ID, A2DP, AVRCP.
+  EIR, the Wi-Fi Direct client IE, and probably HFP (the one run without HFP, where the bike reconnected every few
+  seconds and never opened channel 22, was confounded by a Bluedroid fault; repeat it). Not needed: PBAP, Device
+  ID, A2DP, AVRCP.
 - **Frames (bike):** the dashboard displays 4:2:0 JPEGs only (4:2:2 received, not shown). After the phone
   reconnects with Ducati Connect open, no DASH_STATE "shown" is sent again: the dashboard only asks for frames.
 - **First link after key-on (bike):** the bike connects to its phone, opens HFP, and closes it itself ~4.5 s later
