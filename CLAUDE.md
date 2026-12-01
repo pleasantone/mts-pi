@@ -108,6 +108,6 @@ nmcli --carlinkit usb`). The emulated peers are not in this repository.
 
 The mySPIN protocol research that began here in `REAdocs/` moved on 1 Dec 2026 to its own repository,
 [pleasantone/mts-esp32](https://github.com/pleasantone/mts-esp32) (`~/mts-esp32`, `docs/protocol/`), which is
-canonical: the ESP32 firmware that implements it runs on the bike. `REAdocs/` here is a frozen copy; do not update
-it. The analysis tools there still read the closed `myspin/` package from this repository. A `HANDOFF.md` at the
+canonical: the ESP32 firmware that implements it runs on the bike. `REAdocs/` was removed from here the same day
+(git history keeps it). The analysis tools there still read the closed `myspin/` package from this repository. A `HANDOFF.md` at the
 repository root, if present, is the latest session handoff: it is gitignored on purpose and must not be committed.
