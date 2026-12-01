@@ -69,6 +69,9 @@ The phone publishes an RFCOMM service and the dashboard connects to it as the cl
 | RFCOMM channel | 22 (BlueZ needs it set explicitly, or the record has no channel and the bike cannot open it) |
 | Role | phone = RFCOMM server, bike = client and connection initiator |
 | Security | no authentication required on the service; the link itself is bonded beforehand from the dashboard's pairing menu (SSP numeric comparison, phone agent `DisplayYesNo`) |
+| Extended inquiry response | **must list the service class UUID** when the bike pairs (bike, ESP32, 1 Dec 2026; see below) |
+
+**How the bike finds the service (bike, ESP32, 1 Dec 2026).** The V4 S never browses the phone's SDP records. At each connection it searches six fixed service classes one by one (Hands-Free AG `0x111F`, A2DP source `0x110A`, AVRCP target `0x110C`, PBAP server `0x112F`, Dial-Up Networking `0x1103`, PnP `0x1200`) and never the mySPIN UUID. It opens channel 22 only if the mySPIN UUID was in the phone's extended inquiry response (EIR) during its Pairing › Phone search. BlueZ puts every registered profile's UUID in the EIR, so MTS Pi never noticed; an ESP32 with Bluedroid must add it (Bluedroid's own copy is byte-reversed). A changed EIR needs one new pairing from the dashboard; after that the bike opens channel 22 at every key-on.
 
 **Line format (observed).** One JSON object per line, UTF-8, compact separators, ended by `\n`:
 
@@ -94,7 +97,7 @@ The phone publishes an RFCOMM service and the dashboard connects to it as the cl
 
 Other types the phone understands: `iviWlanStateNotification`, `iviWlanStateRequest` (the phone answers `phoneWlanStateResponse`), `iviErrorNotification` / `iviError` (treated as a wireless failure), `iviUnknownTypeNotification` (the bike refused a message type). The phone answers an unknown type with `phoneUnknownTypeNotification` carrying `unknownType`.
 
-**What the V4 S chooses.** The bike, not the phone, picks the link. On the V4 S it is **P2P with a PIN**: comments in `mtspi/session.py` (bike tests on 16 Nov 2026) describe a persistent group named `DIRECT-..-p2p-mw-myspin`, owned by the bike, joined with the PIN it sends. The AP branch exists in the code but was not seen on this bike.
+**What the V4 S chooses.** The bike, not the phone, picks the link. On the V4 S it is **P2P with a PIN** for `phoneOS` `"Android"`: comments in `mtspi/session.py` (bike tests on 16 Nov 2026) describe a group named `DIRECT-..-p2p-mw-myspin`, owned by the bike, joined with the PIN it sends. Seen on the bike by the ESP32 (1 Dec 2026): `iviWlanP2PPinConnectionResponse` carries `{"deviceName":"WLAN DUCATI#<nnnn>","frequencyBand":"2.4","pin":"<8 chars>"}`; the group's name changes at every key-on; a legacy (non-P2P) WPS-PIN enrollee is accepted. With `phoneOS` `"iOS"` the bike answers AP + `PSK`, but answers every `phoneWlanAPConnectionRequest` with `iviErrorNotification` `{"iviError":"INTERNAL"}`: an iPhone reaches mySPIN through iAP2, not this channel.
 
 **A lead for the ESP32.** `mtspi/session.py` mentions a "pro variant" where this RFCOMM service runs on an ESP32 under BTstack (`esp32/btstack_phone`, `mtspi/esp32_bike.py`). Neither file is in this repository, but it shows the author got the Bluetooth half working on an ESP32.
 
@@ -636,8 +639,10 @@ Six facts about the real V4 S are not in this repository. All of them come out o
 | Protocol revision in the dashboard's HELLO (1.1, 1.2 or 2.0) | field layouts and setup steps differ | the Pi's `hello_received` log line, or the ESP32's first HELLO |
 | `coding_mask`, pixel format and byte order in DISPLAY\_INFO | decides whether zlib/raw are options besides JPEG | the Pi's `display_described` log line |
 | Real UDP announcement: address, port, identification | the TCP target | the first datagram on port 8158 |
-| Does the persistent group's passphrase survive key-off? | decides whether the WPS-free fallback works | compare credentials across sessions |
-| Does the group owner accept a legacy WPS-PIN client? | decides whether the ESP32 can join at all | milestone 3 |
+| ~~Does the persistent group's passphrase survive key-off?~~ | decides whether the WPS-free fallback works | answered (bike, 1 Dec 2026): the group's name changes at every key-on, so WPS runs each time |
+| ~~Does the group owner accept a legacy WPS-PIN client?~~ | decides whether the ESP32 can join at all | answered yes (bike, 1 Dec 2026): ESP-IDF's stock WPS enrollee joined in about 7 s |
+| Why does the bike turn its Wi-Fi off 5 s after the phone's `CONNECTED`? | the ESP32 joins, then loses the group before the UDP announcement | suspect: it expects a Wi-Fi Direct client (P2P IE); compare with MTS Pi on a Pi 4 |
+| ~~Does `phoneOS` `"iOS"` get AP mode with a name and password?~~ | would avoid WPS | answered (bike, 1 Dec 2026): AP mode is chosen, but every request fails with `INTERNAL` |
 | Which of the phone's optional messages the dashboard requires (time, launcher state, SUBSCRIBE, Bluetooth-profile text) | lets the ESP32 drop what it does not need | omit them one at a time once the demo works |
 
 Unknown and probably safe to ignore for the demo: the second header word (always 0), the two constant 100 bytes in FRAME, the `opaque` and list fields of DISPLAY\_INFO, PEER\_QUERY and INIT\_EXTENSION contents, and the vehicle-data codes.

@@ -11,10 +11,20 @@ Full detail: `REAdocs/myspin-protocol.md`. Phone side observed, dashboard side i
   channel 22; the bike is the client. Newline-terminated JSON `{"id":uuid4,"type":...,"payload":{...}}`, control
   revision 3. Phone: phoneDetectRequest -> phoneInitRequest -> phoneWlanStateRequest -> phoneWlanP2PPinConnectionRequest;
   bike answers iviInitResponse (connectionType P2P/AP, authenticationType PIN/PBC), then deviceName + pin.
-- **AP mode (30 Nov 2026, user):** phoneInitRequest `"phoneOS":"iOS"` (exact case) makes the bike answer AP mode:
-  `ssid` (DUCATI#<nnnn>) + `password` over Bluetooth, plain WPA2, no WPS. With "Android" it answers P2P + PIN.
-  The TCP session's IDENTITY (op 14, mySPIN "ServerInit") system text must say "iOS" too (the Pi sent "Android").
-- **Wi-Fi:** V4 S = persistent Wi-Fi Direct group owner `DIRECT-..-p2p-mw-myspin`, joined with WPS PIN (keypad).
+- **The bike opens channel 22 only if the mySPIN UUID was in the phone's EIR when it paired** (bike, ESP32,
+  1 Dec 2026). The V4 S never browses the phone's SDP records: it searches six fixed UUIDs (HFP AG 0x111F,
+  A2DP source 0x110A, AVRCP target 0x110C, PBAP server 0x112F, DUN 0x1103, PnP 0x1200), never mySPIN's. BlueZ puts
+  every registered profile's UUID in the EIR, which is why MTS Pi worked. A changed EIR needs a new pairing from
+  the dashboard's Pairing > Phone search; after that the bike opens channel 22 at every key-on.
+- **phoneOS (bike, ESP32, 1 Dec 2026):** `"Android"` -> `iviInitResponse` P2P + PIN; the
+  `iviWlanP2PPinConnectionResponse` payload is `{"deviceName":"WLAN DUCATI#<nnnn>","frequencyBand":"2.4","pin":"<8
+  chars>"}`. `"iOS"` (exact case) -> AP + `authenticationType` `PSK`, but every `phoneWlanAPConnectionRequest`
+  (empty payload) is answered `iviErrorNotification` `{"iviError":"INTERNAL"}` while the bike's Wi-Fi flips
+  DISABLED/READY. A real iPhone reaches mySPIN through iAP2, not this channel. Use Android.
+- **Wi-Fi:** V4 S = Wi-Fi Direct group owner `DIRECT-..-p2p-mw-myspin` (2.4 GHz, WPS on), joined with WPS PIN
+  (keypad). A legacy (non-P2P) WPS-PIN enrollee is accepted (bike, ESP32 stock ESP-IDF WPS, 1 Dec 2026: 64-char
+  passphrase, DHCP address in about 7 s). The group's name changes at every key-on. Open: the bike turned its Wi-Fi
+  off 5 s after the ESP32's `CONNECTED` and the group vanished (see [[open-questions]]).
 - **Discovery:** UDP broadcast to port 8158, JSON with `hostname` (or `hostname_v6`), `port`, `version` (int),
   `identification`. Phone then connects TCP.
 - **TCP header:** u8 opcode, u32 reserved (0), u32 body length, little-endian. Dashboard speaks first (HELLO).

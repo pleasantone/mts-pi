@@ -10,6 +10,12 @@ self-contained, no pi will be present". No Pi in the build or in development. Th
 legacy WPS test, passphrase capture) move into the ESP32 firmware, which must diagnose itself. Bench = Mac only
 (fake dashboard written from the doc, Mac or a second ESP32 as fake bike).
 
+**1 Dec 2026, after the second bike visit (B1b):** the ESP32 is an **Android** phone only (`phoneOS`
+"Android", Wi-Fi Direct + WPS-PIN as a legacy client: worked on the bike). AP mode via "iOS" is dropped: the bike
+answered every AP request with iviError INTERNAL. Supersedes the 30 Nov plan of AP mode with phoneOS "iOS".
+Wi-Fi Direct level 1 is done; level 2 (P2P IE) is next, for the bike's 5 s drop ([[open-questions]] 5). The user
+now has a Raspberry Pi 4: MTS Pi on it is the known-good comparison (not part of the ESP32 build).
+
 **30 Nov 2026, Bluetooth stack:** the ESP32 project (`~/mts-esp32`, AGPL-3.0) uses Bluedroid if it can (RFCOMM
 channel 22 without the SPP record, raw SDP record, HFP AG); BTstack only as fallback, because its non-commercial
 licence cannot be combined with AGPL. Supersedes "BTstack preferred" below.
