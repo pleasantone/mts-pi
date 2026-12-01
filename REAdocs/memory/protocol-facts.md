@@ -45,4 +45,12 @@ Full detail: `REAdocs/myspin-protocol.md`. Phone side observed, dashboard side i
   modules) showed its own picture in Ducati Connect on the V4: HELLO_OK; DISPLAY_OK, IDENTITY 2.0 ("Android"),
   PHONE_READY; after DASH_READY the launcher state, audio profiles and SUBSCRIBE; JPEG frames in DISPLAY_INFO's
   format (no PIXEL_SET/CODING_SET from the V4); PING every 2 s. The joystick arrives as DASH_CUSTOM kind 5.
+- **What the V4 needs for Ducati Connect (bike, 1 Dec 2026, one setting off at a time):** the mySPIN UUID in the
+  EIR, the Wi-Fi Direct client IE, and HFP (without HFP the bike reconnects every few seconds and never opens
+  channel 22). Not needed: PBAP, Device ID, A2DP, AVRCP.
+- **Frames (bike):** the dashboard displays 4:2:0 JPEGs only (4:2:2 received, not shown). After the phone
+  reconnects with Ducati Connect open, no DASH_STATE "shown" is sent again: the dashboard only asks for frames.
+- **First link after key-on (bike):** the bike connects to its phone, opens HFP, and closes it itself ~4.5 s later
+  (also channel 22, unanswered); a link the phone then makes holds. On the bike's link the phone is peripheral,
+  on the phone's link central (MTS Pi keeps itself central: system/bt-central.sh). Role is the suspect; untested.
 
